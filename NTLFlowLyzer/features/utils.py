@@ -23,6 +23,8 @@ def calculate_IAT(packets: list):
         for i in range(len(times) - 1):
             times[i] = times[i + 1] - times[i]
         times.pop()
+    else:
+        times = []
     times = [float(t) for t in times]
     return times
 
