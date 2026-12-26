@@ -280,6 +280,35 @@ class NetworkFlowCapturer:
             self.__create_new_flow(packet)
             return
         flow = self.__ongoing_flows[flow_id_dict]
+        
+        # Both FINs are already in the flow. Keep the closing ACK (or any
+        # non-SYN trailer) in this flow, then close it. A new SYN starts a
+        # new connection. Timeouts still close the flow below.
+        if flow.has_two_FIN_flags() and not packet.has_flagSYN():
+            flow_duration = datetime.fromtimestamp(float(packet.get_timestamp())) - datetime.fromtimestamp(float(flow.get_flow_start_time()))
+            active_time = datetime.fromtimestamp(float(packet.get_timestamp())) - datetime.fromtimestamp(float(flow.get_flow_last_seen()))
+            timed_out = (flow_duration.total_seconds() > self.__max_flow_duration
+                         or active_time.total_seconds() > self.__activity_timeout)
+            if not timed_out:
+                flow.add_packet(packet)
+                self.__finished_flows.append(flow)
+                del self.__ongoing_flows[flow_id_dict]
+
+                if len(self.__finished_flows) >= self.__capturer_updating_flows_min_value:
+                    with flows_lock:
+                        for ff in self.__finished_flows:
+                            flows.append(ff)
+                        self.__finished_flows.clear()
+
+                if len(self.__ongoing_flows) >= self.__check_flows_ending_min_flows:
+                    for oflow_id in self.__ongoing_flows.copy():
+                        oflow = self.__ongoing_flows[oflow_id]
+                        if oflow.actvity_timeout(packet):
+                            self.__finished_flows.append(oflow)
+                            del self.__ongoing_flows[oflow_id]
+
+                return
+
         if self.flow_is_ended(flow, packet):
             self.__finished_flows.append(flow)
             del self.__ongoing_flows[flow_id_dict]
